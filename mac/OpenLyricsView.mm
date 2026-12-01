@@ -114,7 +114,6 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     CGFloat   _manualScrollDelta;     // user offset from the auto-scroll position (Windows: m_manual_scroll_distance)
     BOOL      _isDragging;
     CGFloat   _dragStartY;
-    CGFloat   _dragStartOffset;       // _scrollOffset at drag start (for immediate feedback)
     CGFloat   _dragStartManualDelta;  // _manualScrollDelta at drag start
     NSInteger _lastAutoPage;          // page index of the last auto-scroll target; a page change clears the manual offset
     CGFloat   _lastLayoutViewHeight;  // view height the page index was computed against; a resize clears the manual offset
@@ -522,11 +521,16 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     if (_lyrics.IsEmpty() || !_lyrics.IsTimestamped()) return;
     CGFloat delta = event.scrollingDeltaY;
     if (!event.hasPreciseScrollingDeltas) delta *= _lineHeight;
+    [self _setManualDelta:_manualScrollDelta - delta];
+}
+
+// Keeps _scrollOffset and _manualScrollDelta describing the same position, so the
+// timer's lerp does not pull the view back to a stale offset after a user drag.
+- (void)_setManualDelta:(CGFloat)delta {
     CGFloat maxScroll = MAX(0.0, kTopPadding + (CGFloat)[self _visualRowCount] * _lineHeight - self.bounds.size.height);
-    // Accumulate into the manual offset (mirrors Windows m_manual_scroll_distance).
-    // Also update _scrollOffset immediately for instant visual feedback.
-    _manualScrollDelta -= delta;
-    _scrollOffset = MAX(0.0, MIN(maxScroll, _scrollOffset - delta));
+    CGFloat position = MAX(0.0, MIN(maxScroll, _targetScrollOffset + delta));
+    _manualScrollDelta = position - _targetScrollOffset;
+    _scrollOffset = position;
     [self setNeedsDisplay:YES];
 }
 
@@ -535,7 +539,6 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
     _isDragging = YES;
     _dragStartY = loc.y;
-    _dragStartOffset = _scrollOffset;
     _dragStartManualDelta = _manualScrollDelta;
 }
 
@@ -543,10 +546,7 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     if (!_isDragging) return;
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
     CGFloat delta = _dragStartY - loc.y; // positive delta = dragged up = scroll down
-    CGFloat maxScroll = MAX(0.0, kTopPadding + (CGFloat)[self _visualRowCount] * _lineHeight - self.bounds.size.height);
-    _manualScrollDelta = _dragStartManualDelta + delta;
-    _scrollOffset = MAX(0.0, MIN(maxScroll, _dragStartOffset + delta));
-    [self setNeedsDisplay:YES];
+    [self _setManualDelta:_dragStartManualDelta + delta];
 }
 
 - (void)mouseUp:(NSEvent *)event {
