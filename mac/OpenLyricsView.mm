@@ -117,6 +117,7 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     CGFloat   _dragStartOffset;       // _scrollOffset at drag start (for immediate feedback)
     CGFloat   _dragStartManualDelta;  // _manualScrollDelta at drag start
     NSInteger _lastAutoPage;          // page index of the last auto-scroll target; a page change clears the manual offset
+    CGFloat   _lastLayoutViewHeight;  // view height the page index was computed against; a resize clears the manual offset
 
     // CTLine cache — rebuilt when lyrics or usable width changes
     NSArray      *_cachedLines;           // flat array of visual rows (CTLineRef via NSValue)
@@ -834,6 +835,13 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
     _currentLineIndex = newLine;
 
     if (autoScroll) {
+        CGFloat layoutHeight = self.bounds.size.height;
+        if (layoutHeight != _lastLayoutViewHeight) {
+            _lastLayoutViewHeight = layoutHeight;
+            _lastAutoPage = -1;
+            _manualScrollDelta = 0.0;
+        }
+
         // Target: center the current line vertically.
         // With word wrap, find the first visual row for _currentLineIndex.
         if (newLine >= 0) {
@@ -860,9 +868,8 @@ static NSString *plain_text_from_lyrics(const LyricData& lyrics) {
         CGFloat totalHeight = visualRowCount * _lineHeight;
         CGFloat maxScroll = kTopPadding + totalHeight - self.bounds.size.height;
         if (maxScroll < 0.0) maxScroll = 0.0;
-        CGFloat combinedTarget = _targetScrollOffset + _manualScrollDelta;
-        if (combinedTarget < 0.0) combinedTarget = 0.0;
-        if (combinedTarget > maxScroll) combinedTarget = maxScroll;
+        CGFloat combinedTarget = MAX(0.0, MIN(maxScroll, _targetScrollOffset + _manualScrollDelta));
+        _manualScrollDelta = combinedTarget - _targetScrollOffset;
 
         // Lerp toward target. Use scroll_time_seconds pref to derive factor.
         CGFloat lerpFactor = kScrollLerp;
